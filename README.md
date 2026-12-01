@@ -18,7 +18,39 @@ Tested on a Creator 5 Pro running Z-Mod 1.7.4 with HelixScreen: gigabit link, DH
 - An RTL8153-based adapter. The bundled firmware patch is for the RTL8153B; other chip
   revisions work without a patch, or add theirs from linux-firmware.
 
-## Install
+## Install as a Z-Mod plugin
+
+Add this to `mod_data/user.moonraker.conf`:
+
+```ini
+[update_manager c5_usbnic]
+type: git_repo
+channel: stable
+path: /root/printer_data/config/mod_data/plugins/c5_usbnic
+origin: https://github.com/DIEHARDave/C5_USBNIC.git
+is_system_service: False
+primary_branch: main
+```
+
+Then run `ENABLE_PLUGIN name=c5_usbnic` in the console. The plugin checks the kernel version,
+copies the driver and startup scripts to `/usr/data/r8152/`, downloads the `rtl8153b-2.fw`
+firmware patch, adds the boot hook to `mod_data/power_on.sh` and starts Ethernet right away.
+No reboot is needed.
+
+- `USBNIC` in the console shows the link, speed, address and mode.
+- `USBNIC_SET MODE=static ADDRESS=10.0.1.50/24 GATEWAY=10.0.1.1 DNS=10.0.1.1,1.1.1.1` gives
+  Ethernet a fixed address. The prefix defaults to `/24`; `GATEWAY` and `DNS` are optional.
+  `USBNIC_SET MODE=dhcp` goes back to DHCP. The setting is saved in `/usr/data/r8152/eth0.conf`
+  and applied right away; if your browser is connected through Ethernet, reconnect at the new
+  address (Wi-Fi keeps its own address throughout).
+- After an update in Moonraker's update manager, run `ENABLE_PLUGIN name=c5_usbnic` again to
+  copy the new files and restart the startup script.
+- `DISABLE_PLUGIN name=c5_usbnic` removes it. Reboot afterwards to unload the driver.
+
+A setup made earlier with `printer/install.sh` uses the same files and boot hook, so enabling
+the plugin on such a printer just takes it over.
+
+## Install from a PC
 
 From Linux or WSL:
 
@@ -35,7 +67,8 @@ Log: `/usr/data/r8152/eth-up.log` on the printer.
 
 ## How it behaves
 
-- `eth0` gets an address by DHCP (busybox `udhcpc`; the stock `dhcpcd` 8.0.3 segfaults on it).
+- `eth0` gets an address by DHCP (busybox `udhcpc`; the stock `dhcpcd` 8.0.3 segfaults on it),
+  or the static address set with `USBNIC_SET`.
 - Ethernet is preferred while its cable is connected: its default route has metric 10 and the
   Wi-Fi routes are moved to metric 300.
 - `ignore_routes_with_linkdown` is enabled, so turning Wi-Fi off (HelixScreen sends
@@ -44,6 +77,9 @@ Log: `/usr/data/r8152/eth-up.log` on the printer.
 - `arp_ignore=1` / `arp_announce=2`: each address is only answered on its own interface, so the Wi-Fi
   address is unreachable while Wi-Fi is off. Give the adapter a DHCP reservation for a fixed address.
 - DNS servers from both links are kept in `/etc/resolv.conf`; Ethernet's are tagged `# eth0`.
+- Something in the stock system can set `eth0` down after boot, which drops its default route
+  and sometimes its address. The startup script checks every 10 seconds, brings the link back
+  up and renews the DHCP lease (or re-applies the static address).
 
 ## Building the modules yourself
 
@@ -97,9 +133,10 @@ touches fields the driver uses.
 ## Repository layout
 
 ```
+c5_usbnic.cfg, install.sh, uninstall.sh   Z-Mod plugin (USBNIC, USBNIC_SET macros)
 kernel/    cc5.config (config fragment), patches/, build.sh
 verify/    collect-printer.sh, verify.sh, aligncmp.py, offcmp.py, ksymtab.py, probe/
-printer/   eth-up.sh (boot script), udhcpc-eth0.sh (DHCP hook), install.sh, uninstall.sh
+printer/   eth-up.sh (boot script), udhcpc-eth0.sh (DHCP hook), config.sh, status.sh, install.sh, uninstall.sh
 prebuilt/  r8152.ko, mii.ko, SHA256SUMS
 ```
 
