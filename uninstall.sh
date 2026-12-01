@@ -13,6 +13,11 @@ POWER_ON=/opt/config/mod_data/power_on.sh
 pids=$(pidof eth-up.sh)
 [ -n "$pids" ] && kill $pids 2>/dev/null
 [ -f /var/run/udhcpc.eth0.pid ] && kill "$(cat /var/run/udhcpc.eth0.pid)" 2>/dev/null
+# socat forwarders for the stock screen's ports
+for f in /var/run/eth0-fwd/*; do
+	[ -f "$f" ] && read -r pid _ <"$f" && kill "$pid" 2>/dev/null
+done
+rm -rf /var/run/eth0-fwd
 rm -rf /usr/data/r8152
 sync
 

@@ -26,5 +26,7 @@ gw=$(ip -4 route show default dev eth0 | awk '{print $3; exit}')
 MODE=dhcp
 [ -f $DIR/eth0.conf ] && . $DIR/eth0.conf
 echo "eth0: $link, address ${addr:-none}${gw:+, gateway $gw} ($MODE)"
+fwd=$(ls /var/run/eth0-fwd 2>/dev/null | tr '\n' ' ')
+[ -n "$fwd" ] && echo "Stock screen ports forwarded from eth0 to Wi-Fi: $fwd"
 pidof eth-up.sh >/dev/null || echo "eth-up.sh is not running: reboot, or run ENABLE_PLUGIN name=c5_usbnic again"
 exit 0

@@ -80,6 +80,13 @@ Log: `/usr/data/r8152/eth-up.log` on the printer.
 - Something in the stock system can set `eth0` down after boot, which drops its default route
   and sometimes its address. The startup script checks every 10 seconds, brings the link back
   up and renews the DHCP lease (or re-applies the static address).
+- **Stock screen:** Flashforge's `firmwareExe` binds its services (the Flashforge API on
+  `:8898`, used by Orca/Flashprint) to the Wi-Fi address only. Its own Ethernet code is never
+  called. While `firmwareExe` runs, the script forwards each TCP port it listens on from the
+  Ethernet address to the Wi-Fi address (`socat` from the Z-Mod chroot). The `USBNIC` macro
+  lists the forwarded ports. Wi-Fi must stay connected for this. The screen still shows the
+  Wi-Fi address, and printer discovery still runs over Wi-Fi only, so add the printer by its
+  Ethernet IP. HelixScreen and Z-Mod services listen on all addresses and need no forwarding.
 
 ## Building the modules yourself
 

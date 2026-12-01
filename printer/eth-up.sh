@@ -109,9 +109,54 @@ keep_eth0_configured()
 	fi
 }
 
+# The stock screen (firmwareExe) binds its services, e.g. the Flashforge API on :8898, to the
+# Wi-Fi address only, and its own Ethernet code (NetworkManager::ethernetLink) is never
+# called. While firmwareExe runs, forward each TCP port it listens on from eth0's address to
+# the Wi-Fi address with socat from the Z-Mod chroot. Wi-Fi still has to stay connected.
+# HelixScreen/Z-Mod services listen on 0.0.0.0 and need no forwarding.
+ZMOD_ROOT=/usr/data/.mod/.zmod
+FWD_DIR=/var/run/eth0-fwd	# one pidfile per port, named <port>, holding "<pid> <eth ip> <wlan ip>"
+ipv4_of() { ip -4 -o addr show dev "$1" 2>/dev/null | awk '{sub(/\/.*/, "", $4); print $4; exit}'; }
+stop_forward()
+{
+	read -r pid _ < "$1" 2>/dev/null && kill "$pid" 2>/dev/null
+	rm -f "$1"
+}
+forward_stock_ports()
+{
+	mkdir -p $FWD_DIR
+	eip= wip= ports=
+	if pidof firmwareExe >/dev/null && [ -x $ZMOD_ROOT/usr/bin/socat ]; then
+		eip=$(ipv4_of eth0)
+		wip=$(ipv4_of wlan0)
+		[ -n "$eip" ] && [ -n "$wip" ] &&
+			ports=$(netstat -ltn 2>/dev/null | awk -v w="$wip:" \
+				'$6 == "LISTEN" && index($4, w) == 1 { print substr($4, length(w) + 1) }')
+	fi
+	# Stop forwarders for ports no longer served, or whose addresses changed
+	for f in $FWD_DIR/*; do
+		[ -f "$f" ] || continue
+		p=${f##*/}
+		read -r pid e w < "$f"
+		case " $(echo $ports) " in *" $p "*) ;; *) e= ;; esac
+		if [ "$e" != "$eip" ] || [ "$w" != "$wip" ] || ! kill -0 "$pid" 2>/dev/null; then
+			stop_forward "$f"
+			echo "$(date) stopped forwarding :$p"
+		fi
+	done
+	for p in $ports; do
+		[ -f $FWD_DIR/$p ] && continue
+		chroot $ZMOD_ROOT /usr/bin/socat TCP-LISTEN:"$p",bind="$eip",fork,reuseaddr \
+			TCP:"$wip":"$p" </dev/null >/dev/null 2>&1 &
+		echo "$! $eip $wip" > $FWD_DIR/$p
+		echo "$(date) forwarding $eip:$p -> $wip:$p (stock screen)"
+	done
+}
+
 while true; do
 	start_udhcpc "udhcpc for eth0 was not running; restarted"
 	keep_eth0_configured
 	deprioritize_wlan
+	forward_stock_ports
 	sleep 10
 done
