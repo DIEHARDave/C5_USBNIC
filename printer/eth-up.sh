@@ -47,10 +47,34 @@ echo "mode: $MODE${ADDRESS:+ $ADDRESS}"
 # Flashforge's firmwareExe runs "killall udhcpc" while it manages Wi-Fi, which also killed
 # this one and released the Ethernet address. Started as "busybox udhcpc" the process is
 # named busybox, so that leaves it alone; the loop below restarts it if it dies anyway.
+# With -b, udhcpc gets its first lease in the foreground, then forks: the parent exits and
+# the child rewrites the pidfile a moment later. Checking the pidfile in that gap found a dead
+# PID and started a second client (seen 2026-12-03). So look for running eth0 clients by
+# command line (our pidfile path is in it), keep the oldest and stop any others. The pattern
+# is anchored at the start so the grep's own command line never matches.
+udhcpc_pids()
+{
+	for d in /proc/[0-9]*; do
+		{ tr '\0' ' ' < "$d/cmdline"; } 2>/dev/null | grep -q "^\(busybox \)\{0,1\}udhcpc -i eth0 .*-p $PIDFILE " &&
+			echo "${d#/proc/}"
+	done | sort -n
+}
 start_udhcpc()
 {
 	[ $MODE = dhcp ] || return 0
-	[ -f $PIDFILE ] && kill -0 "$(cat $PIDFILE)" 2>/dev/null && return 0
+	[ -f $PIDFILE ] && kill -0 "$(cat $PIDFILE)" 2>/dev/null && [ "$(udhcpc_pids | wc -l)" -le 1 ] &&
+		return 0
+	pids=$(udhcpc_pids)
+	if [ -n "$pids" ]; then
+		keep=${pids%%[!0-9]*}
+		for p in $pids; do
+			[ "$p" = "$keep" ] && continue
+			# SIGKILL: on SIGTERM, -R would release the lease both clients share
+			kill -9 "$p" 2>/dev/null && echo "$(date) stopped extra udhcpc for eth0 (pid $p)"
+		done
+		echo "$keep" > $PIDFILE
+		return 0
+	fi
 	[ -n "$1" ] && echo "$(date) $1"
 	busybox udhcpc -i eth0 -b -R -p $PIDFILE -s "$DIR/udhcpc-eth0.sh" -x hostname:"$(hostname)"
 }
